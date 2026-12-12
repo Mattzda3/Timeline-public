@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallel history timeline</title>
+<meta name="claude:search" content="A searchable synchronological timeline of world and Bible history from 4004 BC to AD 1900, in the manner of Adams' Chart of History. Ten parallel lanes (Scripture and church, Egypt, the Near East, Persia, Greece, Rome, Europe, India, China, the Americas) scroll sideways under a red year line, and a panel lists everything happening in that year. Search by name, place or year. Small line icons mark battles, buildings, books, voyages and other events.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+/* Plan: a printed wall chart. Cool linen ground, engraver's ink, one red rule for "this year".
+   Lanes are tinted streams keyed by hue; everything else stays neutral. */
+:root{
+  --paper:#f3f4ef; --panel:#fbfbf8; --ink:#1c2430; --soft:#5b6573; --line:#d3d6cf; --rule:#c22a1e;
+  --eraL:.86; --eraC:.065; --perL:.945; --perC:.03; --edgeL:.62; --dotL:.5; --tagL:.4;
+  --display:"IM Fell English SC","Iowan Old Style",Georgia,serif;
+  --body:"IBM Plex Sans Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#14181d; --panel:#1b2027; --ink:#e7e9e4; --soft:#9aa3ae; --line:#2e353e; --rule:#ff6b5c;
+  --eraL:.4; --eraC:.07; --perL:.27; --perC:.035; --edgeL:.6; --dotL:.74; --tagL:.8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#14181d; --panel:#1b2027; --ink:#e7e9e4; --soft:#9aa3ae; --line:#2e353e; --rule:#ff6b5c;
+  --eraL:.4; --eraC:.07; --perL:.27; --perC:.035; --edgeL:.6; --dotL:.74; --tagL:.8; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:400 15px/1.35 var(--body);display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--rule);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{flex:none;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.top h1{font:400 17px/1 var(--display);margin:0;letter-spacing:.02em;white-space:nowrap}
+.find{flex:1;min-width:0;position:relative}
+.find input{width:100%;height:38px;padding:0 34px 0 12px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:16px}
+.find button{position:absolute;right:2px;top:2px;width:34px;height:34px;border:0;background:none;font-size:20px;color:var(--soft);cursor:pointer;display:none}
+.find.has button{display:block}
+.sq{flex:none;width:38px;height:38px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:19px;line-height:1;cursor:pointer}
+@media (max-width:520px){.top h1{display:none}}
+</style>
+<header class="top">
+  <h1>Parallel History</h1>
+  <div class="find" id="find">
+    <input id="q" type="text" inputmode="search" enterkeyhint="search" placeholder="Search name, place, year" autocomplete="off" aria-label="Search the timeline">
+    <button id="clear" type="button" aria-label="Clear search">×</button>
+  </div>
+  <button class="sq" id="zout" type="button" aria-label="Zoom out">−</button>
+  <button class="sq" id="zin" type="button" aria-label="Zoom in">+</button>
+  <button class="sq" id="info" type="button" aria-label="About the dates">i</button>
+</header>
+
+<style>
+.stage{flex:1;min-height:0;position:relative}
+#scroller{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain}
+#canvas{position:relative;min-height:100%}
+.cursor{position:absolute;left:50%;top:0;bottom:0;border-left:1.5px solid var(--rule);pointer-events:none;z-index:4}
+.axis{position:sticky;top:0;height:26px;z-index:3;background:var(--paper);border-bottom:1px solid var(--line)}
+.tick{position:absolute;top:0;height:26px;padding:5px 0 0 5px;border-left:1px solid var(--soft);font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.grid{position:absolute;top:0;bottom:0;border-left:1px solid var(--line);opacity:.7}
+.lane{position:relative;border-bottom:1px solid var(--line);background:oklch(var(--eraL) var(--eraC) var(--h) / .07)}
+.lname{position:sticky;left:0;display:inline-block;margin:0;padding:5px 10px 0 12px;font:600 11.5px/1.2 var(--body);letter-spacing:.09em;text-transform:uppercase;color:oklch(var(--tagL) .11 var(--h));z-index:2}
+.it{position:absolute;height:22px;display:flex;align-items:center;font:500 12.5px/1 var(--body);white-space:nowrap;cursor:pointer;border-radius:3px;-webkit-tap-highlight-color:transparent}
+.it i{flex:none;height:100%;border-radius:3px;background:oklch(var(--eraL) var(--eraC) var(--h))}
+.it.p i{background:oklch(var(--perL) var(--perC) var(--h));box-shadow:inset 0 0 0 1px oklch(var(--edgeL) .09 var(--h))}
+.it.in i{position:absolute;inset:0}
+.it.in span{position:sticky;left:6px;padding:0 7px;z-index:1}
+.it.out span{padding-left:5px}
+.it.x i{width:9px;height:9px;border-radius:50%;margin-right:5px;background:oklch(var(--dotL) .15 var(--h))}
+.searching .it:not(.hit){opacity:.18}
+.it.sel{outline:2px solid var(--rule);outline-offset:1px}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-cross" viewBox="0 0 16 16"><path d="M8 1.5v13M4 5.5h8"/></symbol>
+<symbol id="i-swords" viewBox="0 0 16 16"><path d="M3 2.5l9.5 9.5M13 2.5L3.5 12M2 10.5l3.5 3.5M14 10.5L10.5 14"/></symbol>
+<symbol id="i-arena" viewBox="0 0 16 16"><path d="M2 13V7.5a6 4.5 0 0 1 12 0V13zM2 8.5h12M5 13v-2a1 1 0 0 1 2 0v2M9 13v-2a1 1 0 0 1 2 0v2"/></symbol>
+<symbol id="i-crown" viewBox="0 0 16 16"><path d="M3 12.5h10l1-6.5-3 2.5L8 4 5 8.5 2 6z"/></symbol>
+<symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4.5c-1.5-1-3.5-1-5.5 0v8c2-1 4-1 5.5 0 1.5-1 3.5-1 5.5 0v-8c-2-1-4-1-5.5 0zM8 4.5v8"/></symbol>
+<symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 2.5h5.5L12 5v8.5H4zM6 7.5h4M6 10h4"/></symbol>
+<symbol id="i-temple" viewBox="0 0 16 16"><path d="M2 6l6-3.5L14 6zM4 6v6.5M8 6v6.5M12 6v6.5M2 13h12"/></symbol>
+<symbol id="i-pyramid" viewBox="0 0 16 16"><path d="M8 3l6.5 10h-13zM8 3l2.5 10"/></symbol>
+<symbol id="i-ship" viewBox="0 0 16 16"><path d="M2 10.5h12l-2 3H4zM7.5 10.5V2.5l5 5.5h-5"/></symbol>
+<symbol id="i-flame" viewBox="0 0 16 16"><path d="M8 2c1 3 4 4 4 7.5a4 4 0 0 1-8 0C4 7.5 6 7 6 5c1 .5 1.5 1.2 2 2 .3-1.7.3-3.3 0-5z"/></symbol>
+<symbol id="i-star" viewBox="0 0 16 16"><path d="M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z"/></symbol>
+<symbol id="i-wall" viewBox="0 0 16 16"><path d="M2 13.5V4.5h2.5v2H7v-2h2v2h2.5v-2H14v9z"/></symbol>
+<symbol id="i-dome" viewBox="0 0 16 16"><path d="M3 13.5V9.5a5 5 0 0 1 10 0v4zM8 4.5V2M2 13.5h12"/></symbol>
+<symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2v3.5M8 10.5V14M2 8h3.5M10.5 8H14M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2"/></symbol>
+<symbol id="i-wave" viewBox="0 0 16 16"><path d="M2 6c2-2.5 4 2.5 6 0s4-2.5 6 0M2 11c2-2.5 4 2.5 6 0s4-2.5 6 0"/></symbol>
+</svg>
+<style>
+.ic{width:15px;height:15px;flex:none;fill:none;stroke:oklch(var(--tagL) .13 var(--h));stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.it.x .ic{margin-right:4px}
+.it span .ic,.row .ic,.res .ic,.card h2 .ic{vertical-align:-3px;margin-right:4px}
+.card h2 .ic{width:17px;height:17px}
+</style>
+<main class="stage">
+  <div id="scroller" tabindex="0" aria-label="Timeline. Scroll sideways through the years.">
+    <div id="canvas"></div>
+  </div>
+  <div class="cursor" aria-hidden="true"></div>
+
+<style>
+.results,.about{position:absolute;left:8px;right:8px;top:6px;max-height:70%;overflow:auto;z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .18)}
+.results[hidden],.about[hidden]{display:none}
+.res{display:flex;width:100%;gap:10px;align-items:baseline;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer}
+.res:last-child{border-bottom:0}
+.res b{font-weight:600;flex:1;min-width:0}
+.res small{color:var(--soft);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip{flex:none;width:9px;height:9px;border-radius:2px;background:oklch(var(--dotL) .15 var(--h));align-self:center}
+.none{padding:12px;color:var(--soft);margin:0}
+.about{padding:14px 16px;max-width:560px}
+.about p{margin:0 0 8px}
+.about button{margin-top:4px;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--paper);cursor:pointer}
+</style>
+  <div class="results" id="results" hidden></div>
+  <div class="about" id="about" hidden>
+    <p><b>How to read it.</b> Each band is a region. Scroll sideways through time. The red line marks one year, and the bar at the bottom lists everything on the chart for that year.</p>
+    <p><b>Dates.</b> Old Testament entries marked <em>Ussher</em> follow Archbishop Ussher's chronology (Creation in 4004 BC), as the Adams chart does and as older King James margins print them. Other lanes use conventional scholarly dates, so some Old Testament meetings between the lanes sit a few decades apart. Early dates everywhere are approximate.</p>
+    <p><b>Icons.</b> Crossed swords mark battles and wars, a flame marks destruction or persecution, a book marks Scripture and other writings, a page marks laws and decrees, a ship marks voyages, and buildings carry their own shapes. The cross marks the Crucifixion and events in the church.</p>
+    <p>The chart runs from 4004 BC to AD 1900.</p>
+    <button type="button" id="aboutClose">Close</button>
+  </div>
+</main>
+
+<style>
+.foot{flex:none;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;max-height:58%}
+.now{display:flex;align-items:baseline;gap:12px;width:100%;padding:9px 14px;border:0;background:none;text-align:left;cursor:pointer}
+.now .yr{font:400 24px/1 var(--display);color:var(--rule);font-variant-numeric:tabular-nums;white-space:nowrap}
+.now .sum{flex:1;min-width:0;color:var(--soft);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now .car{color:var(--soft);font-size:12px}
+.sheet{overflow:auto;padding:0 14px 14px;border-top:1px solid var(--line)}
+.sheet[hidden]{display:none}
+.card{margin:12px 0 4px;padding:10px 12px;border-left:4px solid oklch(var(--dotL) .15 var(--h));background:oklch(var(--eraL) var(--eraC) var(--h) / .22);border-radius:0 6px 6px 0}
+.card h2{margin:0;font:600 17px/1.2 var(--body)}
+.card .meta{color:var(--soft);font-size:13px;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.card p{margin:0;max-width:62ch}
+.card button{margin-top:8px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer}
+.grp{margin:12px 0 2px;font:600 11.5px/1.2 var(--body);letter-spacing:.09em;text-transform:uppercase;color:oklch(var(--tagL) .11 var(--h))}
+.row{display:flex;gap:10px;align-items:baseline;width:100%;padding:6px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.row span{flex:1;min-width:0}
+.row small{color:var(--soft);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>
+<footer class="foot">
+  <button class="now" id="now" type="button" aria-expanded="false" aria-controls="sheet">
+    <span class="yr" id="yr">AD 33</span><span class="sum" id="sum"></span><span class="car" id="car">Show ▴</span>
+  </button>
+  <div class="sheet" id="sheet" hidden></div>
+</footer>
+
+<script>
+const LANES=[['Scripture & Church',25],['Egypt',90],['Mesopotamia & Near East',55],['Persia',195],['Greece',240],['Rome & Byzantium',320],['Europe',270],['India',15],['China',150],['Americas',110]];
+// [lane, kind (e era, p person or reign, x event), start, end, title, note, flags: c circa, u Ussher, t traditional]
+const D=[
+[0,'e',-4004,-2348,'Before the Flood','From Creation to the Flood: 1,656 years by the Genesis 5 genealogy.','u'],
+[0,'x',-4004,0,'Creation','Ussher set the first day of creation in the autumn of 4004 BC.','u'],
+[0,'p',-4004,-3074,'Adam','Lived 930 years (Genesis 5:5).','u'],
+[0,'p',-3874,-2962,'Seth','Born when Adam was 130; lived 912 years.','u'],
+[0,'p',-3382,-3017,'Enoch','Walked with God 365 years and was taken (Genesis 5:24).','u'],
+[0,'p',-3317,-2348,'Methuselah','969 years, the longest life recorded. He died in the year of the Flood.','u'],
+[0,'p',-2948,-1998,'Noah','Lived 950 years; 600 years old at the Flood.','u'],
+[0,'x',-2348,0,'The Flood','Genesis 6 to 9.','u'],
+[0,'p',-2446,-1846,'Shem','Son of Noah. On this reckoning he outlived Abraham.','u'],
+[0,'x',-2247,0,'Tower of Babel','Genesis 11. Placed near the birth of Peleg.','cu'],
+[0,'e',-1996,-1635,'The Patriarchs','Abraham, Isaac, Jacob and Joseph.','u'],
+[0,'p',-1996,-1821,'Abraham','Conventional conservative dating puts him c. 2166 to 1991 BC.','u'],
+[0,'x',-1921,0,'Call of Abraham','Leaves Haran for Canaan at 75 (Genesis 12).','u'],
+[0,'x',-1898,0,'Sodom destroyed','Genesis 19.','u'],
+[0,'p',-1896,-1716,'Isaac','','u'],
+[0,'p',-1836,-1689,'Jacob','Renamed Israel; father of the twelve tribes.','u'],
+[0,'p',-1745,-1635,'Joseph','Sold into Egypt about 1728 BC; raised to power under Pharaoh.','u'],
+[0,'e',-1706,-1491,'Israel in Egypt','From Jacob\'s arrival to the Exodus.','u'],
+[0,'x',-1520,0,'Job','Date unknown. Tradition places him in the patriarchal age.','ct'],
+[0,'p',-1571,-1451,'Moses','','u'],
+[0,'x',-1491,0,'The Exodus','Passover, the Red Sea and the Law at Sinai. The conventional early date is 1446 BC; a late date near 1260 BC is also argued.','u'],
+[0,'e',-1491,-1451,'Wilderness','Forty years.','u'],
+[0,'x',-1451,0,'Jordan crossed','Joshua leads Israel into Canaan; Jericho falls.','u'],
+[0,'e',-1425,-1095,'The Judges','Othniel to Samuel.','cu'],
+[0,'p',-1171,-1060,'Samuel','Last judge; anointed Saul and David.','cu'],
+[0,'e',-1095,-975,'United Kingdom','Saul, David and Solomon. Conventional dates: c. 1050 to 931 BC.','u'],
+[0,'p',-1095,-1055,'Saul','','u'],
+[0,'p',-1055,-1015,'David','Conventional reign: c. 1010 to 970 BC.','u'],
+[0,'p',-1015,-975,'Solomon','Conventional reign: c. 970 to 931 BC.','u'],
+[0,'x',-1004,0,'Temple dedicated','Solomon\'s temple, begun 1012 BC by this reckoning (conventionally 966 BC).','u'],
+[0,'x',-975,0,'Kingdom divides','Rehoboam keeps Judah; Jeroboam takes the ten northern tribes. Conventional date: 931 BC.','u'],
+[0,'e',-975,-721,'Kingdom of Israel','The northern kingdom, capital Samaria.','u'],
+[0,'e',-975,-588,'Kingdom of Judah','The southern kingdom, capital Jerusalem.','u'],
+[0,'p',-910,-896,'Elijah','Prophet in the days of Ahab.','cu'],
+[0,'p',-896,-838,'Elisha','','cu'],
+[0,'x',-862,0,'Jonah at Nineveh','','cu'],
+[0,'p',-760,-698,'Isaiah','Prophesied under Uzziah, Jotham, Ahaz and Hezekiah.','cu'],
+[0,'p',-726,-698,'Hezekiah','Conventional reign: c. 715 to 686 BC.','u'],
+[0,'x',-721,0,'Samaria falls','Assyria deports the northern kingdom. Conventional date: 722 BC.','u'],
+[0,'p',-641,-610,'Josiah','Reforming king; the Book of the Law found. Killed at Megiddo.','u'],
+[0,'p',-629,-588,'Jeremiah','','u'],
+[0,'e',-606,-536,'Exile in Babylon','The seventy years.','u'],
+[0,'p',-606,-534,'Daniel','Taken to Babylon as a youth; served into the reign of Cyrus.','u'],
+[0,'p',-595,-574,'Ezekiel','Prophet among the exiles.','u'],
+[0,'x',-588,0,'Jerusalem destroyed','Nebuchadnezzar burns the temple. Conventional date: 586 BC.','u'],
+[0,'x',-536,0,'Decree of Cyrus','The exiles may return (Ezra 1). Conventional date: 538 BC.','u'],
+[0,'e',-515,70,'Second Temple period','From the rebuilt temple to its destruction by Rome.',''],
+[0,'x',-520,0,'Haggai and Zechariah','They stir the people to finish the temple.',''],
+[0,'x',-479,0,'Esther made queen','Under Ahasuerus, usually identified as Xerxes I.','c'],
+[0,'x',-457,0,'Ezra returns','Seventh year of Artaxerxes.','u'],
+[0,'x',-445,0,'Nehemiah rebuilds the wall','',''],
+[0,'x',-420,0,'Malachi','Last of the Old Testament prophets.','c'],
+[0,'x',-250,0,'Septuagint begun','The Hebrew Scriptures translated into Greek at Alexandria.','c'],
+[0,'x',-167,0,'Maccabean revolt','Antiochus IV defiles the temple; it is rededicated in 164 BC (Hanukkah).',''],
+[0,'e',-140,-37,'Hasmonean rule','An independent Jewish state until Rome and Herod.',''],
+[0,'x',-63,0,'Pompey takes Jerusalem','Judea comes under Rome.',''],
+[0,'p',-37,-4,'Herod the Great','Client king of Judea; rebuilt the temple from about 20 BC.',''],
+[0,'x',-4,0,'Birth of Jesus','Before the death of Herod, so about 5 or 4 BC.','c'],
+[0,'e',27,33,'Ministry of Jesus','From his baptism by John to the cross.','c'],
+[0,'x',33,0,'Crucifixion and Resurrection','Under Pontius Pilate. AD 30 is also widely held.','c'],
+[0,'x',35,0,'Conversion of Paul','On the Damascus road.','c'],
+[0,'e',33,100,'Apostolic age','From Pentecost to the death of John.','c'],
+[0,'x',49,0,'Jerusalem Council','Acts 15.','c'],
+[0,'e',46,57,'Paul\'s missionary journeys','Three journeys through Asia Minor and Greece.','c'],
+[0,'x',64,0,'Nero\'s persecution','Peter and Paul are killed at Rome in the years that follow.',''],
+[0,'x',70,0,'Temple destroyed','Titus takes Jerusalem.',''],
+[0,'x',95,0,'John on Patmos','Revelation written under Domitian.','c'],
+[0,'x',155,0,'Polycarp martyred','Bishop of Smyrna, by tradition a disciple of John.','c'],
+[0,'x',303,0,'Great Persecution','Under Diocletian, the last and most severe.',''],
+[0,'x',313,0,'Edict of Milan','Constantine and Licinius grant toleration.',''],
+[0,'x',325,0,'Council of Nicaea','Affirms the Son as of one substance with the Father.',''],
+[0,'e',325,787,'Seven ecumenical councils','Nicaea I to Nicaea II.',''],
+[0,'p',354,430,'Augustine','Bishop of Hippo; Confessions and City of God.',''],
+[0,'x',367,0,'Athanasius lists the 27 books','His Easter letter names the New Testament canon as we have it.',''],
+[0,'x',405,0,'Jerome\'s Vulgate','The Latin Bible, begun about 382.','c'],
+[0,'x',432,0,'Patrick in Ireland','','ct'],
+[0,'x',451,0,'Council of Chalcedon','Christ: one person in two natures.',''],
+[0,'p',590,604,'Gregory the Great','Pope; sent Augustine to Canterbury in 597.',''],
+[0,'x',1054,0,'East and West divide','The Great Schism between Rome and Constantinople.',''],
+[0,'p',1225,1274,'Thomas Aquinas','',''],
+[0,'x',1382,0,'Wycliffe Bible','First complete Bible in English, from the Vulgate.',''],
+[0,'x',1415,0,'Jan Hus burned','At the Council of Constance.',''],
+[0,'x',1455,0,'Gutenberg Bible','First major book printed in Europe with movable type.','c'],
+[0,'e',1517,1648,'Reformation','From Luther\'s theses to the Peace of Westphalia.',''],
+[0,'p',1483,1546,'Martin Luther','',''],
+[0,'x',1517,0,'Ninety-five Theses','Wittenberg, 31 October.',''],
+[0,'x',1526,0,'Tyndale New Testament','First printed English New Testament, from the Greek.',''],
+[0,'p',1509,1564,'John Calvin','The Institutes first appeared in 1536.',''],
+[0,'e',1545,1563,'Council of Trent','',''],
+[0,'x',1609,0,'First Baptist church','John Smyth\'s English congregation at Amsterdam.',''],
+[0,'x',1611,0,'King James Bible','',''],
+[0,'x',1646,0,'Westminster Confession','',''],
+[0,'x',1678,0,'Pilgrim\'s Progress','John Bunyan.',''],
+[0,'x',1689,0,'Second London Baptist Confession','Written in 1677 and adopted publicly in 1689.',''],
+[0,'p',1703,1791,'John Wesley','',''],
+[0,'e',1730,1755,'Great Awakening','Edwards and Whitefield in Britain and the American colonies.','c'],
+[0,'x',1793,0,'William Carey sails for India','',''],
+[0,'e',1790,1840,'Second Great Awakening','','c'],
+[0,'x',1845,0,'Southern Baptist Convention','Formed at Augusta, Georgia.',''],
+[0,'p',1834,1892,'Charles Spurgeon','',''],
+[0,'p',1837,1899,'D. L. Moody','',''],
+
+[1,'e',-3100,-2686,'Early Dynastic','Upper and Lower Egypt united, by tradition under Menes.','c'],
+[1,'e',-2686,-2181,'Old Kingdom','The age of the pyramids.','c'],
+[1,'x',-2560,0,'Great Pyramid','Built at Giza for Khufu.','c'],
+[1,'e',-2181,-2055,'First Intermediate','','c'],
+[1,'e',-2055,-1650,'Middle Kingdom','','c'],
+[1,'e',-1650,-1550,'Hyksos rule','Foreign kings hold the Delta.','c'],
+[1,'e',-1550,-1069,'New Kingdom','Egypt at its height.','c'],
+[1,'p',-1479,-1425,'Thutmose III','Hatshepsut ruled beside him until about 1458 BC.','c'],
+[1,'p',-1353,-1336,'Akhenaten','Turned Egypt to the worship of the Aten alone.','c'],
+[1,'p',-1332,-1323,'Tutankhamun','','c'],
+[1,'p',-1279,-1213,'Ramesses II','','c'],
+[1,'x',-1208,0,'Merneptah Stele','The earliest mention of Israel outside the Bible.','c'],
+[1,'e',-1069,-664,'Third Intermediate','','c'],
+[1,'p',-943,-922,'Shoshenq I','Usually identified with Shishak, who came against Rehoboam (1 Kings 14).','c'],
+[1,'e',-664,-332,'Late Period','',''],
+[1,'p',-610,-595,'Necho II','Killed Josiah at Megiddo; beaten at Carchemish.',''],
+[1,'x',-525,0,'Persia conquers Egypt','Under Cambyses.',''],
+[1,'x',-331,0,'Alexandria founded','',''],
+[1,'e',-305,-30,'Ptolemaic kingdom','Greek-speaking kings from Alexander\'s general Ptolemy.',''],
+[1,'x',-196,0,'Rosetta Stone carved','Found in 1799 and read by Champollion in 1822.',''],
+[1,'p',-51,-30,'Cleopatra VII','',''],
+[1,'e',-30,641,'Roman and Byzantine Egypt','',''],
+[1,'x',641,0,'Arab conquest','',''],
+[1,'e',969,1171,'Fatimids','Cairo founded in 969.',''],
+[1,'e',1171,1250,'Ayyubids','',''],
+[1,'e',1250,1517,'Mamluks','',''],
+[1,'e',1517,1882,'Ottoman Egypt','',''],
+[1,'x',1798,0,'Napoleon in Egypt','',''],
+[1,'x',1869,0,'Suez Canal opens','',''],
+
+[2,'e',-2900,-2334,'Sumerian city-states','Ur, Uruk, Lagash. Writing appears here before 3000 BC.','c'],
+[2,'e',-2334,-2154,'Akkadian Empire','Founded by Sargon of Akkad.','c'],
+[2,'e',-2112,-2004,'Third Dynasty of Ur','','c'],
+[2,'e',-1894,-1595,'Old Babylon','','c'],
+[2,'p',-1792,-1750,'Hammurabi','King of Babylon; his law code survives on stone.','c'],
+[2,'e',-1600,-1180,'Hittite Empire','In Anatolia.','c'],
+[2,'e',-1595,-1155,'Kassite Babylon','','c'],
+[2,'e',-1365,-1050,'Middle Assyria','','c'],
+[2,'e',-911,-609,'Assyrian Empire','',''],
+[2,'p',-859,-824,'Shalmaneser III','His Black Obelisk shows Jehu of Israel bringing tribute.',''],
+[2,'p',-745,-727,'Tiglath-Pileser III','The Pul of 2 Kings 15.',''],
+[2,'p',-705,-681,'Sennacherib','Besieged Hezekiah in Jerusalem in 701 BC.',''],
+[2,'x',-612,0,'Nineveh falls','To the Medes and Babylonians.',''],
+[2,'e',-626,-539,'Babylonian Empire','',''],
+[2,'p',-605,-562,'Nebuchadnezzar II','',''],
+[2,'x',-539,0,'Babylon falls to Cyrus','Belshazzar\'s last night (Daniel 5).',''],
+[2,'p',570,632,'Muhammad','The Hijra to Medina in 622 opens the Islamic calendar.','c'],
+[2,'e',632,661,'First caliphs','Jerusalem surrendered about 638.',''],
+[2,'e',661,750,'Umayyad Caliphate','Ruled from Damascus.',''],
+[2,'x',691,0,'Dome of the Rock','Built on the Temple Mount.','c'],
+[2,'e',750,1258,'Abbasid Caliphate','Ruled from Baghdad.',''],
+[2,'e',1037,1194,'Seljuk Turks','',''],
+[2,'x',1099,0,'Crusaders take Jerusalem','',''],
+[2,'x',1187,0,'Saladin takes Jerusalem','',''],
+[2,'x',1258,0,'Mongols sack Baghdad','',''],
+[2,'e',1299,1922,'Ottoman Empire','','c'],
+[2,'p',1520,1566,'Suleiman the Magnificent','',''],
+
+[3,'e',-678,-550,'Medes','','c'],
+[3,'e',-550,-330,'Persian Empire','The Achaemenids, from Cyrus to Darius III.',''],
+[3,'p',-559,-530,'Cyrus the Great','',''],
+[3,'p',-522,-486,'Darius I','',''],
+[3,'p',-486,-465,'Xerxes I','Usually identified with the Ahasuerus of Esther.',''],
+[3,'p',-465,-424,'Artaxerxes I','Sent Ezra and Nehemiah.',''],
+[3,'e',-312,-63,'Seleucid kingdom','Alexander\'s eastern lands under Seleucus and his heirs.',''],
+[3,'e',-247,224,'Parthian Empire','Rome\'s rival in the east.','c'],
+[3,'p',12,38,'Artabanus II','King of Parthia through the years of Jesus\' ministry.','c'],
+[3,'e',224,651,'Sasanian Empire','',''],
+[3,'x',651,0,'Arab conquest of Persia','',''],
+[3,'e',1501,1736,'Safavid Persia','',''],
+[3,'e',1789,1925,'Qajar Persia','',''],
+
+[4,'e',-2700,-1450,'Minoan Crete','','c'],
+[4,'e',-1600,-1100,'Mycenaean Greece','','c'],
+[4,'x',-1184,0,'Fall of Troy','The date the Greeks themselves reckoned.','t'],
+[4,'e',-1100,-800,'Greek Dark Age','','c'],
+[4,'x',-776,0,'First Olympic Games','','t'],
+[4,'x',-750,0,'Homer','Iliad and Odyssey.','c'],
+[4,'e',-800,-480,'Archaic Greece','','c'],
+[4,'x',-594,0,'Solon\'s laws','At Athens.',''],
+[4,'x',-490,0,'Marathon','',''],
+[4,'x',-480,0,'Thermopylae and Salamis','Xerxes invades Greece.',''],
+[4,'e',-480,-323,'Classical Greece','',''],
+[4,'p',-484,-425,'Herodotus','','c'],
+[4,'p',-461,-429,'Pericles leads Athens','The Parthenon was built 447 to 432 BC.','c'],
+[4,'e',-431,-404,'Peloponnesian War','Athens against Sparta.',''],
+[4,'p',-470,-399,'Socrates','','c'],
+[4,'p',-428,-348,'Plato','','c'],
+[4,'p',-384,-322,'Aristotle','',''],
+[4,'p',-336,-323,'Alexander the Great','From Greece to the Indus in thirteen years.',''],
+[4,'e',-323,-146,'Hellenistic age','Greek language and culture across the east.',''],
+[4,'x',-300,0,'Euclid\'s Elements','','c'],
+[4,'p',-287,-212,'Archimedes','','c'],
+[4,'x',-146,0,'Rome takes Corinth','Greece becomes Roman.',''],
+
+[5,'x',-753,0,'Rome founded','','t'],
+[5,'e',-753,-509,'Roman Kingdom','','t'],
+[5,'e',-509,-27,'Roman Republic','',''],
+[5,'x',-390,0,'Gauls sack Rome','','c'],
+[5,'e',-264,-146,'Punic Wars','Three wars with Carthage.',''],
+[5,'x',-218,0,'Hannibal crosses the Alps','',''],
+[5,'p',-100,-44,'Julius Caesar','Killed on the Ides of March.',''],
+[5,'x',-31,0,'Actium','Octavian defeats Antony and Cleopatra.',''],
+[5,'e',-27,476,'Roman Empire','',''],
+[5,'p',-27,14,'Augustus','Emperor when Jesus was born (Luke 2:1).',''],
+[5,'p',14,37,'Tiberius','Emperor at the Crucifixion (Luke 3:1).',''],
+[5,'p',26,36,'Pontius Pilate','Prefect of Judea.',''],
+[5,'p',37,41,'Caligula','',''],
+[5,'p',41,54,'Claudius','',''],
+[5,'p',54,68,'Nero','Rome burned in 64.',''],
+[5,'p',69,79,'Vespasian','',''],
+[5,'x',79,0,'Vesuvius buries Pompeii','',''],
+[5,'e',72,80,'Colosseum built','Begun under Vespasian and opened by Titus in AD 80 with a hundred days of games.',''],
+[5,'p',98,117,'Trajan','The empire at its widest.',''],
+[5,'p',117,138,'Hadrian','',''],
+[5,'x',132,0,'Bar Kokhba revolt','Crushed by 135; Jews barred from Jerusalem.',''],
+[5,'p',161,180,'Marcus Aurelius','',''],
+[5,'e',235,284,'Third-century crisis','',''],
+[5,'p',284,305,'Diocletian','',''],
+[5,'p',306,337,'Constantine','',''],
+[5,'e',330,1453,'Byzantine Empire','The eastern empire, ruled from Constantinople.',''],
+[5,'x',380,0,'Christianity made the state religion','Under Theodosius I.',''],
+[5,'x',410,0,'Goths sack Rome','Under Alaric.',''],
+[5,'x',476,0,'Western empire ends','',''],
+[5,'p',527,565,'Justinian','Hagia Sophia finished in 537.',''],
+[5,'x',1071,0,'Manzikert','The Seljuks break Byzantine power in Anatolia.',''],
+[5,'x',1204,0,'Crusaders sack Constantinople','',''],
+[5,'x',1453,0,'Constantinople falls','To the Ottoman Turks.',''],
+
+[6,'e',-3000,-2000,'Stonehenge built','In stages over about a thousand years.','c'],
+[6,'e',481,751,'Merovingian Franks','Clovis was baptized about 496.',''],
+[6,'x',732,0,'Battle of Tours','Charles Martel turns back the Umayyad advance.',''],
+[6,'e',751,887,'Carolingians','',''],
+[6,'p',768,814,'Charlemagne','Crowned emperor on Christmas Day 800.',''],
+[6,'e',793,1066,'Viking Age','',''],
+[6,'p',871,899,'Alfred the Great','',''],
+[6,'e',962,1806,'Holy Roman Empire','',''],
+[6,'x',1066,0,'Norman Conquest','',''],
+[6,'e',1095,1291,'Crusades','From the First Crusade to the fall of Acre.',''],
+[6,'x',1215,0,'Magna Carta','',''],
+[6,'e',1337,1453,'Hundred Years\' War','',''],
+[6,'e',1347,1351,'Black Death','',''],
+[6,'e',1400,1600,'Renaissance','','c'],
+[6,'p',1452,1519,'Leonardo da Vinci','',''],
+[6,'p',1509,1547,'Henry VIII','Broke with Rome in 1534.',''],
+[6,'p',1558,1603,'Elizabeth I','',''],
+[6,'p',1564,1616,'Shakespeare','',''],
+[6,'x',1588,0,'Spanish Armada','',''],
+[6,'e',1618,1648,'Thirty Years\' War','',''],
+[6,'e',1642,1651,'English Civil War','',''],
+[6,'p',1643,1715,'Louis XIV','',''],
+[6,'x',1683,0,'Siege of Vienna','The Ottoman advance into Europe ends.',''],
+[6,'x',1687,0,'Newton\'s Principia','',''],
+[6,'e',1760,1840,'Industrial Revolution','','c'],
+[6,'e',1789,1799,'French Revolution','',''],
+[6,'p',1804,1815,'Napoleon, emperor','Beaten at Waterloo in 1815.',''],
+[6,'p',1837,1901,'Queen Victoria','',''],
+[6,'x',1859,0,'Origin of Species','',''],
+[6,'x',1871,0,'German Empire proclaimed','',''],
+
+[7,'e',-2600,-1900,'Indus Valley cities','Harappa and Mohenjo-daro.','c'],
+[7,'e',-1500,-500,'Vedic age','','c'],
+[7,'p',-563,-483,'The Buddha','Many scholars now date him about eighty years later.','t'],
+[7,'x',-326,0,'Alexander reaches the Indus','',''],
+[7,'e',-322,-185,'Maurya Empire','',''],
+[7,'p',-268,-232,'Ashoka','','c'],
+[7,'e',-100,220,'Satavahana kingdom','In the Deccan.','c'],
+[7,'p',19,46,'Gondophares','Indo-Parthian king named in the Acts of Thomas.','c'],
+[7,'e',30,375,'Kushan Empire','','c'],
+[7,'x',52,0,'Thomas in India','The tradition of the Thomas Christians of Kerala.','t'],
+[7,'e',320,550,'Gupta Empire','','c'],
+[7,'e',850,1279,'Chola Empire','','c'],
+[7,'e',1206,1526,'Delhi Sultanate','',''],
+[7,'x',1498,0,'Vasco da Gama reaches India','',''],
+[7,'e',1526,1857,'Mughal Empire','',''],
+[7,'p',1556,1605,'Akbar','',''],
+[7,'e',1632,1653,'Taj Mahal built','',''],
+[7,'x',1757,0,'Plassey','The East India Company takes Bengal.',''],
+[7,'e',1858,1947,'British Raj','',''],
+
+[8,'e',-2070,-1600,'Xia dynasty','Known from later tradition.','ct'],
+[8,'e',-1600,-1046,'Shang dynasty','Oracle bones carry the earliest Chinese writing.','c'],
+[8,'e',-1046,-771,'Western Zhou','','c'],
+[8,'e',-771,-256,'Eastern Zhou','',''],
+[8,'p',-551,-479,'Confucius','','t'],
+[8,'e',-475,-221,'Warring States','',''],
+[8,'e',-221,-206,'Qin dynasty','China first united; the early Great Wall.',''],
+[8,'p',-221,-210,'Qin Shi Huang','First emperor; buried with the terracotta army.',''],
+[8,'e',-206,9,'Western Han','',''],
+[8,'p',-141,-87,'Emperor Wu of Han','',''],
+[8,'x',-126,0,'Silk Road opens','Zhang Qian returns from his mission to the west.','c'],
+[8,'e',9,23,'Wang Mang','Seized the throne between the two Han dynasties.',''],
+[8,'e',25,220,'Eastern Han','',''],
+[8,'p',25,57,'Emperor Guangwu','Restored the Han. He was on the throne at the Crucifixion.',''],
+[8,'x',67,0,'Buddhism reaches China','By tradition, under Emperor Ming.','t'],
+[8,'x',105,0,'Paper','Cai Lun presents papermaking at court.',''],
+[8,'e',220,280,'Three Kingdoms','',''],
+[8,'e',266,420,'Jin dynasty','',''],
+[8,'e',420,589,'Northern and Southern dynasties','',''],
+[8,'e',581,618,'Sui','',''],
+[8,'e',618,907,'Tang dynasty','',''],
+[8,'x',635,0,'Church of the East reaches China','The monk Alopen at the Tang court.',''],
+[8,'x',868,0,'Diamond Sutra printed','The oldest dated printed book.',''],
+[8,'e',907,960,'Five Dynasties','',''],
+[8,'e',960,1279,'Song dynasty','',''],
+[8,'p',1206,1227,'Genghis Khan','',''],
+[8,'e',1271,1368,'Yuan dynasty','Mongol rule under Kublai Khan and his heirs.',''],
+[8,'e',1275,1292,'Marco Polo in China','','c'],
+[8,'e',1368,1644,'Ming dynasty','',''],
+[8,'e',1405,1433,'Voyages of Zheng He','',''],
+[8,'e',1644,1912,'Qing dynasty','',''],
+[8,'x',1807,0,'Robert Morrison arrives','First Protestant missionary to China.',''],
+[8,'e',1839,1842,'First Opium War','',''],
+[8,'e',1850,1864,'Taiping Rebellion','',''],
+[8,'x',1865,0,'China Inland Mission','Founded by Hudson Taylor.',''],
+
+[9,'e',-1200,-400,'Olmec','','c'],
+[9,'e',-100,550,'Teotihuacan','','c'],
+[9,'e',250,900,'Classic Maya','','c'],
+[9,'e',1050,1350,'Cahokia','Mississippian city near modern St. Louis.','c'],
+[9,'e',1428,1521,'Aztec Empire','',''],
+[9,'e',1438,1533,'Inca Empire','',''],
+[9,'x',1492,0,'Columbus','',''],
+[9,'x',1521,0,'Cortés takes Tenochtitlan','',''],
+[9,'x',1607,0,'Jamestown','',''],
+[9,'x',1620,0,'Plymouth','The Mayflower.',''],
+[9,'x',1776,0,'Declaration of Independence','',''],
+[9,'x',1787,0,'U.S. Constitution','',''],
+[9,'x',1803,0,'Louisiana Purchase','',''],
+[9,'e',1861,1865,'American Civil War','',''],
+[9,'x',1869,0,'Transcontinental railroad','','']
+];
+
+const MORE=[
+[0,'x',-1063,0,'David and Goliath','In the Valley of Elah (1 Samuel 17).','cu','swords'],
+[0,'e',-250,68,'Dead Sea Scrolls copied','Hidden in the caves near Qumran and found again in 1947.','c','doc'],
+[0,'x',73,0,'Masada falls','The last stronghold of the Jewish revolt.','c','swords'],
+[1,'x',-2650,0,'Step Pyramid of Djoser','The first great stone building in Egypt.','c','pyramid'],
+[1,'x',-2500,0,'Great Sphinx','','c','pyramid'],
+[1,'x',-1274,0,'Battle of Kadesh','Ramesses II against the Hittites; the peace that followed is the oldest surviving treaty.','c','swords'],
+[1,'x',-1264,0,'Abu Simbel carved','','c','temple'],
+[1,'x',-285,0,'Library of Alexandria','','c','book'],
+[1,'x',-280,0,'Lighthouse of Alexandria','One of the seven wonders.','c','wall'],
+[2,'x',-3500,0,'The wheel','','c','spark'],
+[2,'x',-3300,0,'Writing','Cuneiform on clay at Uruk.','c','doc'],
+[2,'x',-2100,0,'Ziggurat of Ur','','c','pyramid'],
+[2,'x',-1754,0,'Code of Hammurabi','282 laws cut in stone.','c','doc'],
+[2,'x',-1050,0,'Phoenician alphabet','Ancestor of the Hebrew, Greek and Latin letters.','c','doc'],
+[2,'x',-605,0,'Battle of Carchemish','Babylon breaks Egypt and the last of Assyria.','','swords'],
+[2,'x',-600,0,'First coins','Struck in Lydia.','c','spark'],
+[2,'x',-575,0,'Ishtar Gate','Nebuchadnezzar\'s blue-glazed gate at Babylon.','c','wall'],
+[3,'x',-518,0,'Persepolis begun','By Darius I.','c','temple'],
+[3,'x',-331,0,'Gaugamela','Alexander defeats Darius III.','','swords'],
+[3,'x',-53,0,'Carrhae','Parthian horse archers destroy the army of Crassus.','','swords'],
+[4,'e',-447,-432,'Parthenon built','','','temple'],
+[4,'x',-399,0,'Trial of Socrates','','','doc'],
+[4,'x',-280,0,'Colossus of Rhodes','One of the seven wonders; an earthquake toppled it about 226 BC.','c','spark'],
+[4,'x',-100,0,'Antikythera mechanism','A geared device for tracking the heavens.','c','spark'],
+[5,'x',-312,0,'Appian Way begun','','','wall'],
+[5,'x',-216,0,'Cannae','Hannibal destroys a Roman army.','','swords'],
+[5,'e',-73,-71,'Spartacus','The great slave revolt.','','swords'],
+[5,'x',-49,0,'Caesar crosses the Rubicon','','','swords'],
+[5,'x',-44,0,'Caesar assassinated','The Ides of March.','','swords'],
+[5,'x',9,0,'Teutoburg Forest','Three legions lost in Germany.','','swords'],
+[5,'x',64,0,'Great Fire of Rome','','','flame'],
+[5,'x',122,0,'Hadrian\'s Wall','','c','wall'],
+[5,'x',126,0,'Pantheon','Rebuilt under Hadrian with its concrete dome.','c','dome'],
+[5,'x',312,0,'Milvian Bridge','Constantine wins the west.','','swords'],
+[5,'x',330,0,'Constantinople dedicated','','','wall'],
+[5,'x',537,0,'Hagia Sophia','','','dome'],
+[5,'x',541,0,'Plague of Justinian','','','flame'],
+[6,'x',793,0,'Vikings raid Lindisfarne','','','ship'],
+[6,'x',800,0,'Book of Kells','','c','book'],
+[6,'x',1163,0,'Notre-Dame begun','','','dome'],
+[6,'x',1429,0,'Joan of Arc at Orléans','','','swords'],
+[6,'e',1508,1512,'Sistine Chapel ceiling','Michelangelo.','','spark'],
+[6,'e',1519,1522,'Magellan\'s voyage','First voyage around the world.','','ship'],
+[6,'x',1543,0,'Copernicus','Publishes his sun-centred system.','','star'],
+[6,'x',1609,0,'Galileo\'s telescope','','','star'],
+[6,'x',1626,0,'St Peter\'s Basilica','Consecrated after 120 years of building.','','dome'],
+[6,'x',1666,0,'Great Fire of London','','','flame'],
+[6,'x',1769,0,'Watt\'s steam engine','','','spark'],
+[6,'x',1789,0,'Bastille stormed','','','swords'],
+[6,'x',1805,0,'Trafalgar','','','ship'],
+[6,'x',1815,0,'Waterloo','','','swords'],
+[6,'x',1825,0,'First public steam railway','Stockton to Darlington.','','spark'],
+[6,'x',1889,0,'Eiffel Tower','','','wall'],
+[7,'x',-260,0,'Edicts of Ashoka','Cut on rocks and pillars across India.','c','doc'],
+[7,'x',427,0,'Nalanda','The great Buddhist monastery and school.','c','temple'],
+[7,'x',628,0,'Zero','Brahmagupta sets out rules for reckoning with zero.','','spark'],
+[8,'x',-214,0,'Great Wall','Qin Shi Huang joins earlier walls into one.','c','wall'],
+[8,'x',-210,0,'Terracotta Army','','c','swords'],
+[8,'x',609,0,'Grand Canal','','','ship'],
+[8,'x',850,0,'Gunpowder','','c','flame'],
+[8,'x',1040,0,'Movable type','Bi Sheng, four centuries before Gutenberg.','c','book'],
+[8,'x',1100,0,'Compass at sea','','c','spark'],
+[8,'x',1420,0,'Forbidden City','','','temple'],
+[9,'x',1000,0,'El Castillo, Chichén Itzá','','c','pyramid'],
+[9,'x',1325,0,'Tenochtitlan founded','','t','temple'],
+[9,'x',1450,0,'Machu Picchu','','c','temple'],
+[9,'x',1773,0,'Boston Tea Party','','','ship'],
+[9,'e',1804,1806,'Lewis and Clark','','','spark'],
+[9,'x',1836,0,'The Alamo','','','swords'],
+[9,'x',1848,0,'California gold','','','spark'],
+[9,'x',1863,0,'Gettysburg','','','swords'],
+[9,'x',1865,0,'Lincoln assassinated','','','flame'],
+[9,'x',1876,0,'Telephone','','','spark'],
+[9,'x',1879,0,'Electric light bulb','','','spark'],
+[9,'x',1886,0,'Statue of Liberty','','','flame']
+];
+D.push(...MORE);
+const IC={};
+Object.entries({
+spark:'Creation|Conversion of Paul|Silk Road opens|Transcontinental railroad',
+wave:'The Flood|The Exodus|Jordan crossed|Jonah at Nineveh',
+wall:'Tower of Babel|Nehemiah rebuilds the wall|Alexandria founded|Rome founded',
+flame:'Sodom destroyed|Jerusalem destroyed|Nero\'s persecution|Temple destroyed|Polycarp martyred|Great Persecution|Jan Hus burned|Nineveh falls|Mongols sack Baghdad|Gauls sack Rome|Vesuvius buries Pompeii|Goths sack Rome|Crusaders sack Constantinople|Black Death',
+temple:'Temple dedicated|Haggai and Zechariah',
+crown:'Kingdom divides|Esther made queen|Western empire ends|German Empire proclaimed',
+swords:'Samaria falls|Maccabean revolt|Pompey takes Jerusalem|Persia conquers Egypt|Arab conquest|Napoleon in Egypt|Babylon falls to Cyrus|Crusaders take Jerusalem|Saladin takes Jerusalem|Arab conquest of Persia|Fall of Troy|Marathon|Thermopylae and Salamis|Rome takes Corinth|Hannibal crosses the Alps|Bar Kokhba revolt|Manzikert|Constantinople falls|Battle of Tours|Norman Conquest|Siege of Vienna|Alexander reaches the Indus|Plassey|Cortés takes Tenochtitlan|Peloponnesian War|Punic Wars|Hundred Years\' War|Thirty Years\' War|English Civil War|American Civil War|First Opium War|Taiping Rebellion|Crusades',
+doc:'Decree of Cyrus|Jerusalem Council|Edict of Milan|Ninety-five Theses|Westminster Confession|Second London Baptist Confession|Merneptah Stele|Rosetta Stone carved|Solon\'s laws|Magna Carta|Paper|Declaration of Independence|U.S. Constitution|Louisiana Purchase',
+book:'Job|Ezra returns|Malachi|Septuagint begun|John on Patmos|Athanasius lists the 27 books|Jerome\'s Vulgate|Wycliffe Bible|Gutenberg Bible|Tyndale New Testament|King James Bible|Pilgrim\'s Progress|Homer|Euclid\'s Elements|Newton\'s Principia|Origin of Species|Diamond Sutra printed',
+star:'Call of Abraham|Birth of Jesus|First Olympic Games',
+cross:'Crucifixion and Resurrection|Council of Nicaea|Patrick in Ireland|Council of Chalcedon|East and West divide|First Baptist church|Southern Baptist Convention|Christianity made the state religion|Thomas in India|Church of the East reaches China|Robert Morrison arrives|China Inland Mission',
+ship:'William Carey sails for India|Suez Canal opens|Actium|Spanish Armada|Vasco da Gama reaches India|Voyages of Zheng He|Columbus|Jamestown|Plymouth',
+pyramid:'Great Pyramid',dome:'Dome of the Rock|Taj Mahal built|Buddhism reaches China',arena:'Colosseum built'
+}).forEach(([k,v])=>v.split('|').forEach(t=>IC[t]=k));
+const ico=(it)=>it.ic?'<svg class="ic" style="--h:'+LANES[it.l][1]+'"><use href="#i-'+it.ic+'"/></svg>':'';
+
+const Y0=-4060,Y1=1910,ZOOMS=[1,2,4,8,16],ROW=26,HEAD=24;
+let zi=2,ppy=ZOOMS[zi],sel=null,lastYear=null,open=false;
+const $=id=>document.getElementById(id);
+const scroller=$('scroller'),canvas=$('canvas'),sheet=$('sheet');
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fy=y=>y<=0?(y===0?1:-y)+' BC':'AD '+y;
+function fd(it){
+  const c=it.f.includes('c')?'c. ':'';
+  if(it.k==='x')return c+fy(it.s);
+  if(it.s<0&&it.e<=0)return c+(-it.s)+'–'+(-it.e)+' BC';
+  if(it.s<0)return c+(-it.s)+' BC – AD '+it.e;
+  return c+'AD '+it.s+'–'+it.e;
+}
+const items=D.map((r,i)=>({i,l:r[0],k:r[1],s:r[2],e:r[1]==='x'?r[2]:r[3],t:r[4],n:r[5],f:r[6],ic:r[7]||IC[r[4]]}));
+const KW={swords:'battle war conflict',flame:'fire destruction disaster persecution',book:'book writing',doc:'law decree document',ship:'voyage ship sea',temple:'building temple',dome:'building dome',wall:'building wall',pyramid:'building pyramid',arena:'building arena amphitheatre coliseum',spark:'invention discovery',star:'star',cross:'cross church',crown:'crown king',wave:'water'};
+items.forEach(it=>{it.hay=(it.t+' '+it.n+' '+LANES[it.l][0]+' '+fd(it)+' '+(KW[it.ic]||'')).toLowerCase()});
+const X=y=>(y-Y0)*ppy;
+
+// build once
+const axis=document.createElement('div');axis.className='axis';
+const gridBox=document.createElement('div');
+canvas.append(gridBox,axis);
+const laneEls=LANES.map(([name,h])=>{
+  const s=document.createElement('section');s.className='lane';s.style.setProperty('--h',h);
+  s.innerHTML='<h2 class="lname">'+esc(name)+'</h2>';canvas.append(s);return s;
+});
+items.forEach(it=>{
+  const d=document.createElement('div');d.className='it '+it.k;d.tabIndex=0;d.setAttribute('role','button');
+  d.dataset.i=it.i;d.innerHTML=it.k==='x'?(it.ic?ico(it):'<i></i>')+'<span>'+esc(it.t)+'</span>':'<i></i><span>'+ico(it)+esc(it.t)+'</span>';
+  d.setAttribute('aria-label',it.t+', '+fd(it));
+  laneEls[it.l].append(d);it.el=d;
+});
+const mc=document.createElement('canvas').getContext('2d');
+function measure(){mc.font='500 12.5px "IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif';items.forEach(it=>it.tw=Math.ceil(mc.measureText(it.t).width)+2+(it.ic&&it.k!=='x'?19:0))}
+const ORD={e:0,p:1,x:2};
+
+function layout(){
+  const W=(Y1-Y0)*ppy;canvas.style.width=W+'px';
+  const step=[10,20,50,100,200,500].find(s=>s*ppy>=70)||500;
+  let a='',g='';
+  for(let y=Math.ceil(Y0/step)*step;y<Y1;y+=step){
+    a+='<div class="tick" style="left:'+X(y)+'px">'+(y===0?'BC | AD':fy(y))+'</div>';
+    g+='<div class="grid" style="left:'+X(y)+'px"></div>';
+  }
+  axis.innerHTML=a;gridBox.innerHTML=g;
+  LANES.forEach((_,li)=>{
+    const rows=[];
+    items.filter(it=>it.l===li).sort((p,q)=>ORD[p.k]-ORD[q.k]||p.s-q.s).forEach(it=>{
+      const x1=X(it.s),w=it.k==='x'?0:Math.max((Math.min(it.e,Y1-4)-it.s)*ppy,4);
+      let left=x1,ext,mode;
+      if(it.k==='x'){left=x1-(it.ic?7.5:4.5);ext=(it.ic?19:14)+it.tw;mode='pt'}
+      else if(it.tw+16<=w){ext=w;mode='in'}
+      else{ext=w+5+it.tw;mode='out'}
+      const lo=left-2,hi=left+ext+10;
+      let r=0;while(rows[r]&&rows[r].some(v=>lo<v[1]&&hi>v[0]))r++;
+      (rows[r]=rows[r]||[]).push([lo,hi]);
+      const el=it.el;el.classList.toggle('in',mode==='in');el.classList.toggle('out',mode==='out');
+      el.style.left=left+'px';el.style.top=(HEAD+r*ROW)+'px';
+      el.style.width=mode==='in'?w+'px':'';
+      if(it.k!=='x')el.firstChild.style.width=mode==='out'?w+'px':'';
+      it.row=r;
+    });
+    laneEls[li].style.height=(HEAD+Math.max(rows.length,1)*ROW+8)+'px';
+  });
+}
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const cursorYear=()=>Math.round(Y0+(scroller.scrollLeft+scroller.clientWidth/2)/ppy);
+function goYear(y,smooth,top){
+  const o={left:X(y)-scroller.clientWidth/2,behavior:smooth&&!calm?'smooth':'auto'};
+  if(top!=null)o.top=top;scroller.scrollTo(o);
+}
+function goItem(it){
+  const top=laneEls[it.l].offsetTop+it.row*ROW-Math.max(40,scroller.clientHeight/3);
+  goYear(it.s,true,Math.max(0,top));
+}
+function at(y){
+  const tol=Math.max(1,Math.round(5/ppy));
+  return items.filter(it=>it.k==='x'?Math.abs(it.s-y)<=tol:it.s<=y&&y<=it.e);
+}
+function render(force){
+  const y=Math.max(-4004,Math.min(1900,cursorYear()));
+  if(!force&&y===lastYear)return;lastYear=y;
+  const list=at(y);$('yr').textContent=fy(y);
+  $('sum').textContent=list.length?list.length+(list.length===1?' entry: ':' entries: ')+list.filter(i=>i.k!=='e').concat(list.filter(i=>i.k==='e')).map(i=>i.t).join(', '):'Nothing on the chart for this year';
+  if(!open)return;
+  let h='';
+  if(sel){
+    const tags=(sel.f.includes('u')?' · Ussher\'s dating':'')+(sel.f.includes('t')?' · traditional date':'');
+    h+='<div class="card" style="--h:'+LANES[sel.l][1]+'"><h2>'+ico(sel)+esc(sel.t)+'</h2><div class="meta">'+fd(sel)+' · '+esc(LANES[sel.l][0])+tags+'</div>'+(sel.n?'<p>'+esc(sel.n)+'</p>':'')+'<button type="button" data-go="'+sel.i+'">Move the red line here</button></div>';
+  }
+  LANES.forEach(([name,hue],li)=>{
+    const g=list.filter(i=>i.l===li);if(!g.length)return;
+    h+='<div class="grp" style="--h:'+hue+'">'+esc(name)+'</div>';
+    g.sort((p,q)=>ORD[q.k]-ORD[p.k]).forEach(i=>{h+='<button type="button" class="row" data-pick="'+i.i+'"><span>'+ico(i)+esc(i.t)+'</span><small>'+fd(i)+'</small></button>'});
+  });
+  if(!list.length&&!sel)h='<p class="none">Nothing on the chart for '+fy(y)+'. Scroll sideways to move through the years.</p>';
+  sheet.innerHTML=h;
+}
+function setOpen(v){open=v;sheet.hidden=!v;$('now').setAttribute('aria-expanded',v);$('car').textContent=v?'Hide ▾':'Show ▴';render(true)}
+function pick(it,move){
+  if(sel)sel.el.classList.remove('sel');sel=it;it.el.classList.add('sel');
+  if(move)goItem(it);
+  setOpen(true);sheet.scrollTop=0;
+}
+function zoom(d){
+  const y=cursorYear();zi=Math.max(0,Math.min(ZOOMS.length-1,zi+d));ppy=ZOOMS[zi];
+  layout();goYear(y,false);$('zout').disabled=zi===0;$('zin').disabled=zi===ZOOMS.length-1;render(true);
+}
+
+// search
+const q=$('q'),results=$('results');
+function search(){
+  const v=q.value.trim().toLowerCase();$('find').classList.toggle('has',!!v);
+  items.forEach(it=>it.el.classList.remove('hit'));
+  if(!v){results.hidden=true;canvas.classList.remove('searching');return}
+  if(open)setOpen(false);
+  let h='';
+  const m=v.match(/^(?:(ad|bc)\s*)?(\d{1,4})\s*(bc|bce|ad|ce)?$/);
+  if(m){
+    const n=+m[2],era=(m[1]||m[3]||'');
+    const ys=era?[era.startsWith('b')?-n:n]:[n,-n];
+    ys.filter(y=>y>=-4004&&y<=1900&&y!==0).forEach(y=>{h+='<button type="button" class="res" data-year="'+y+'"><b>Go to '+fy(y)+'</b><small>move the red line</small></button>'});
+  }
+  const words=v.split(/\s+/),hits=items.filter(it=>words.every(w=>it.hay.includes(w)));
+  hits.sort((p,r)=>(r.t.toLowerCase().includes(v)-p.t.toLowerCase().includes(v))||p.s-r.s);
+  hits.forEach(it=>it.el.classList.add('hit'));
+  canvas.classList.toggle('searching',hits.length>0);
+  hits.slice(0,60).forEach(it=>{h+='<button type="button" class="res" data-pick="'+it.i+'"><i class="chip" style="--h:'+LANES[it.l][1]+'"></i><b>'+ico(it)+esc(it.t)+'</b><small>'+fd(it)+'</small></button>'});
+  if(!h)h='<p class="none">No match for "'+esc(q.value.trim())+'". Try a name, a place, or a year such as 586 BC.</p>';
+  results.innerHTML=h;results.hidden=false;results.scrollTop=0;
+}
+q.addEventListener('input',search);
+q.addEventListener('focus',()=>{if(q.value.trim())search()});
+$('clear').addEventListener('click',()=>{q.value='';search();q.focus()});
+results.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;results.hidden=true;q.blur();
+  if(b.dataset.year)goYear(+b.dataset.year,true);else pick(items[+b.dataset.pick],true);
+});
+canvas.addEventListener('click',e=>{const d=e.target.closest('.it');results.hidden=true;$('about').hidden=true;if(d)pick(items[+d.dataset.i],false)});
+canvas.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const d=e.target.closest('.it');if(d){e.preventDefault();pick(items[+d.dataset.i],false)}}});
+sheet.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.go)goItem(items[+b.dataset.go]);else pick(items[+b.dataset.pick],true);
+});
+$('now').addEventListener('click',()=>{if(open&&sel){sel.el.classList.remove('sel');sel=null}setOpen(!open)});
+$('zin').addEventListener('click',()=>zoom(1));$('zout').addEventListener('click',()=>zoom(-1));
+$('info').addEventListener('click',()=>{results.hidden=true;$('about').hidden=!$('about').hidden});
+$('aboutClose').addEventListener('click',()=>{$('about').hidden=true});
+let raf=0;scroller.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;render(false)})},{passive:true});
+addEventListener('resize',()=>render(true));
+
+measure();layout();goYear(33,false);render(true);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{const y=cursorYear();measure();layout();goYear(y,false);render(true)});
+</script>
+</body>
+</html>
